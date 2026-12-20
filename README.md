@@ -126,7 +126,7 @@ const user = await Effect.runPromise(
 )
 ```
 
-### Raw Promise-based Reylo Clients (`@totto2727/effect-reylo/client`)
+### Raw Promise-based Reylo Clients (`@totto2727/effect-reylo/promise`)
 
 Thin Effect wrappers delegating directly to Reylo's native `query.run(client, ...input)` and `batch(client, queries)` via `Effect.tryPromise` (mapping rejections to `QueryExecutionError`), preserving full Reylo `ClientFor<D>` and `BatchClient` type safety without duplicating driver logic. Use this with raw Cloudflare `D1Database`, `@libsql/client`, Turso, `better-sqlite3`, Postgres, or MySQL clients.
 
@@ -134,7 +134,7 @@ Exports `runWithClient`, `makeClientRunner`, and `runBatchWithClient`:
 
 ```ts
 import { createClient } from '@libsql/client'
-import { makeClientRunner, runBatchWithClient, runWithClient } from '@totto2727/effect-reylo/client'
+import { makeClientRunner, runBatchWithClient, runWithClient } from '@totto2727/effect-reylo/promise'
 import { Effect } from 'effect'
 
 import getUser from './get_user.sql'
@@ -344,7 +344,7 @@ const safeGetUser = (id: number) =>
 
 ### `QueryExecutionError`
 
-A `Data.TaggedError('QueryExecutionError')` with required `cause: unknown` and `message: 'Failed to execute the query'`. Returned by `QueryExecutor.execute`, `BatchExecutor.batch`, or `@totto2727/effect-reylo/client` when the underlying database client fails.
+A `Data.TaggedError('QueryExecutionError')` with required `cause: unknown` and `message: 'Failed to execute the query'`. Returned by `QueryExecutor.execute`, `BatchExecutor.batch`, or `@totto2727/effect-reylo/promise` when the underlying database client fails.
 
 ```ts
 import { QueryExecutionError, QueryExecutor } from '@totto2727/effect-reylo'

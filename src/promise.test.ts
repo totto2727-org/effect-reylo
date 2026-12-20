@@ -2,7 +2,7 @@ import { describe, expect, layer } from '@effect/vitest'
 import { Effect, Layer, Predicate } from 'effect'
 import { defineQuery } from 'reylo'
 
-import { makeClientRunner, runBatchWithClient, runWithClient } from './client.ts'
+import { makeClientRunner, runBatchWithClient, runWithClient } from './promise.ts'
 import { QueryExecutionError } from './query.ts'
 
 const sampleId = 11

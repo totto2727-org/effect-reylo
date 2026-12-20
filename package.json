@@ -21,9 +21,9 @@
       "types": "./dist/alchemy.d.ts",
       "import": "./dist/alchemy.js"
     },
-    "./client": {
-      "types": "./dist/client.d.ts",
-      "import": "./dist/client.js"
+    "./promise": {
+      "types": "./dist/promise.d.ts",
+      "import": "./dist/promise.js"
     },
     "./sql": {
       "types": "./dist/sql.d.ts",

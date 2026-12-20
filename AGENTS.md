@@ -16,9 +16,9 @@ Run from the repository root with Node.js 24, pnpm (`packageManager`), and `vp` 
 ## Principles and boundaries
 
 - Use only `reylo` `StandardQueryV1` (`~standard.query`: `dialect`, `text`, `encode`, `columns`, `output`, `decode`). Keep the root entry point (`.`) free of database driver dependencies.
-- Do not re-implement Promise-based database drivers already supported by Reylo (`query.run` / `batch`); use `./client` to wrap raw Promise-based Reylo clients directly.
+- Do not re-implement Promise-based database drivers already supported by Reylo (`query.run` / `batch`); use `./promise` to wrap raw Promise-based Reylo clients directly.
 - Keep public exports in `src/query.ts` limited to `SqlStatement`, `BoundQuery`, `QueryPreparationError`, `QueryExecutionError`, `QueryDecodeError`, `QueryExecutor`, `prepare`, `run`, and `makeQueryRunner`.
-- Expose adapters and testing layers through dedicated subpath exports: `./alchemy` (`src/alchemy.ts`), `./client` (`src/client.ts`), `./sql` (`src/sql.ts`), and `./testing` (`src/testing.ts`).
+- Expose adapters and testing layers through dedicated subpath exports: `./alchemy` (`src/alchemy.ts`), `./promise` (`src/promise.ts`), `./sql` (`src/sql.ts`), and `./testing` (`src/testing.ts`).
 - Reject executor/query dialect mismatches with `QueryPreparationError` before calling `executor.execute`.
 - Keep `QueryExecutor` and `BatchExecutor` as explicit Effect service requirements; applications own connections, transactions, and resource lifetimes.
 - Keep `package.json` `exports` aligned with `dist/*.d.ts` (`types` before `import`) and `dist/*.js`.

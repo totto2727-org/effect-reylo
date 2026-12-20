@@ -30,8 +30,8 @@ export default defineConfig({
     dts: true,
     entry: {
       alchemy: 'src/alchemy.ts',
-      client: 'src/client.ts',
       index: 'src/query.ts',
+      promise: 'src/promise.ts',
       sql: 'src/sql.ts',
       testing: 'src/testing.ts',
     },
