@@ -1,12 +1,11 @@
 {
-  "name": "template-vite-plus-lib",
-  "version": "0.0.0",
-  "private": true,
-  "description": "A simple TypeScript library with Vite+",
+  "name": "@totto2727/effect-reylo",
+  "version": "0.1.0",
+  "description": "Minimal Effect v4 query execution for Reylo StandardQueryV1",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/totto2727-org/template-vite-plus-lib.git"
+    "url": "git+https://github.com/totto2727-org/effect-reylo.git"
   },
   "files": [
     "dist"
@@ -17,6 +16,22 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./alchemy": {
+      "types": "./dist/alchemy.d.ts",
+      "import": "./dist/alchemy.js"
+    },
+    "./promise": {
+      "types": "./dist/promise.d.ts",
+      "import": "./dist/promise.js"
+    },
+    "./sql": {
+      "types": "./dist/sql.d.ts",
+      "import": "./dist/sql.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "publishConfig": {
@@ -31,8 +46,13 @@
     "@tsconfig/strictest": "^2.0.9",
     "@types/node": "^24.19.2",
     "effect": "^4.2.0",
+    "reylo": "^0.12.0",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.1.4",
+    "reylo": "^0.12.0"
   },
   "engines": {
     "node": ">=24"
