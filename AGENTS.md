@@ -1,6 +1,6 @@
 # @totto2727/effect-reylo
 
-Minimal Effect v4 query execution wrapper built purely on upstream `reylo` (`^0.12.0`) `StandardQueryV1`, published as ESM-only via Vite+.
+Minimal Effect v4 query execution wrapper built purely on `reylo` (`^0.12.0`) `StandardQueryV1`, with subpath adapters for Cloudflare D1, Turso/libSQL, Effect SQL, and `@effect/vitest` testing, published as ESM-only via Vite+.
 
 ## Commands
 
@@ -15,11 +15,12 @@ Run from the repository root with Node.js 24, pnpm (`packageManager`), and `vp` 
 
 ## Principles and boundaries
 
-- Use only upstream `reylo` `StandardQueryV1` (`~standard.query`: `dialect`, `text`, `encode`, `columns`, `output`, `decode`). Never depend on Reylo fork internals or driver packages.
+- Use only `reylo` `StandardQueryV1` (`~standard.query`: `dialect`, `text`, `encode`, `columns`, `output`, `decode`). Keep the root entry point (`.`) free of database driver dependencies.
 - Keep public exports in `src/query.ts` limited to `SqlStatement`, `BoundQuery`, `QueryPreparationError`, `QueryExecutionError`, `QueryDecodeError`, `QueryExecutor`, `prepare`, `run`, and `makeQueryRunner`.
+- Expose database and testing layers through dedicated subpath exports: `./d1` (`src/d1.ts`), `./libsql` (`src/libsql.ts`), `./sql` (`src/sql.ts`), and `./testing` (`src/testing.ts`).
 - Reject executor/query dialect mismatches with `QueryPreparationError` before calling `executor.execute`.
 - Keep `QueryExecutor` as an explicit Effect service requirement; applications own connections, transactions, native batches, and resource lifetimes.
-- Keep `package.json` `exports["."]` aligned with `dist/index.d.ts` (`types` before `import`) and `dist/index.js`.
+- Keep `package.json` `exports` aligned with `dist/*.d.ts` (`types` before `import`) and `dist/*.js`.
 - Keep formatter/linter ignores synchronized with `.gitignore` via `@totto2727/gitignore-patterns` in `vite.config.ts`.
 - Keep `pnpm-workspace.yaml` `minimumReleaseAge: 1440` (`minimumReleaseAgeStrict: true`) and Vite+ catalog/overrides intact.
 - Keep `AGENTS.md` canonical (do not add `CLAUDE.md`) and keep scratch packs under ignored `tmp/`.

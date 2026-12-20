@@ -28,11 +28,12 @@ const decodeObjectRow = (
   if (!Predicate.isObject(row) || Array.isArray(row)) {
     return Effect.fail(new QueryDecodeError({ cause: 'Expected every row to be an object.' }))
   }
+  const rowEntries = new Map(Object.entries(row))
   return Effect.forEach(columns, (column): Effect.Effect<[string, unknown], QueryDecodeError> => {
-    if (!Object.hasOwn(row, column.name)) {
+    if (!rowEntries.has(column.name)) {
       return Effect.fail(new QueryDecodeError({ cause: `Missing column "${column.name}" in row.` }))
     }
-    const rawValue = Reflect.get(row, column.name)
+    const rawValue = rowEntries.get(column.name)
     if (Predicate.isNullish(rawValue)) {
       // oxlint-disable-next-line unicorn/no-null -- StandardQueryV1 represents SQL NULL as null.
       return Effect.succeed([column.name, null])

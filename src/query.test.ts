@@ -62,9 +62,10 @@ const materializeSingleUser = (rows: Record<string, unknown>[]): UserRow => {
   if (Predicate.isNullish(first)) {
     throw new FixtureError({ detail: 'Missing row' })
   }
-  const id = Reflect.get(first, 'id')
-  const name = Reflect.get(first, 'name')
-  const active = Reflect.get(first, 'active')
+  const entries = new Map(Object.entries(first))
+  const id = entries.get('id')
+  const name = entries.get('name')
+  const active = entries.get('active')
   return {
     active: Predicate.isBoolean(active) ? active : false,
     id: Predicate.isNumber(id) ? id : 0,
@@ -99,10 +100,14 @@ const makeGetUserQuery = (onEncode?: () => void): StandardQueryV1<{ id: number }
       dialect: 'sqlite',
       encode: (input) => {
         onEncode?.()
-        if (!Predicate.isObject(input) || !Object.hasOwn(input, 'id')) {
+        if (!Predicate.isObject(input)) {
           throw new FixtureError({ detail: 'Missing required parameter: id' })
         }
-        const id = Reflect.get(input, 'id')
+        const inputEntries = new Map(Object.entries(input))
+        if (!inputEntries.has('id')) {
+          throw new FixtureError({ detail: 'Missing required parameter: id' })
+        }
+        const id = inputEntries.get('id')
         if (!Predicate.isNumber(id)) {
           throw new FixtureError({ detail: 'Parameter id must be a number' })
         }
@@ -126,7 +131,7 @@ const makeListUsersPostgresQuery = (): StandardQueryV1<Record<string, never>, { 
       encode: () => [],
       output: (rows) =>
         rows.map((row) => {
-          const id = Reflect.get(row, 'id')
+          const id = new Map(Object.entries(row)).get('id')
           return { id: Predicate.isNumber(id) ? id : 0 }
         }),
       text: 'select id from users order by id',

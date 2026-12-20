@@ -1,6 +1,6 @@
 # @totto2727/effect-reylo
 
-Minimal Effect v4 query execution for [Reylo](https://reylo.dev) `StandardQueryV1` queries.
+Minimal Effect v4 query execution for [Reylo](https://reylo.dev) `StandardQueryV1` queries, with ready-to-use `QueryExecutor` layers for Cloudflare D1, Turso/libSQL, Effect SQL, and `@effect/vitest` testing.
 
 ## Usage
 
@@ -18,37 +18,14 @@ from users
 where id = :id
 ```
 
-Wrap your database client in a `QueryExecutor` layer, build a service with `makeQueryRunner`, handle tagged errors with `Effect.catchTag`, and provide the layer at your application's composition root:
+Build a service with `makeQueryRunner`, compose a ready-to-use adapter layer (such as `@totto2727/effect-reylo/d1`), handle tagged errors with `Effect.catchTag`, and run at your application's composition root:
 
 ```ts
-import { makeQueryRunner, QueryExecutionError, QueryExecutor } from '@totto2727/effect-reylo'
-import { Effect, Layer } from 'effect'
+import { makeQueryRunner } from '@totto2727/effect-reylo'
+import * as D1 from '@totto2727/effect-reylo/d1'
+import { Effect } from 'effect'
 
 import getUser from './get_user.sql'
-
-interface D1LikeDatabase {
-  prepare: (sql: string) => {
-    bind: (...values: unknown[]) => {
-      all: () => Promise<{ results: Record<string, unknown>[] }>
-    }
-  }
-}
-
-const makeD1ExecutorLayer = (db: D1LikeDatabase): Layer.Layer<QueryExecutor> =>
-  Layer.succeed(QueryExecutor, {
-    dialect: 'sqlite',
-    execute: (statement) =>
-      Effect.tryPromise({
-        try: async () => {
-          const result = await db
-            .prepare(statement.text)
-            .bind(...statement.values)
-            .all()
-          return result.results
-        },
-        catch: (cause) => new QueryExecutionError({ cause }),
-      }),
-  })
 
 const makeUserService = Effect.gen(function* () {
   const runQuery = yield* makeQueryRunner
@@ -70,7 +47,7 @@ const program = Effect.gen(function* () {
   )
 })
 
-const user = await Effect.runPromise(program.pipe(Effect.provide(makeD1ExecutorLayer(env.DB))))
+const user = await Effect.runPromise(program.pipe(Effect.provide(D1.layer(env.DB))))
 // { id: 1, name: 'Ada', active: true }
 ```
 
@@ -82,7 +59,148 @@ Use an ESM project with Node.js 24 or newer, `effect` `^4.1.4`, and `reylo` `^0.
 vp add @totto2727/effect-reylo effect@^4.1.4 reylo@^0.12.0
 ```
 
-Configure Reylo in your project so `.sql` imports produce `StandardQueryV1` queries.
+Configure Reylo in your project so `.sql` imports produce `StandardQueryV1` queries. The root entry point has no database driver dependencies; import adapter layers from their dedicated subpaths.
+
+## Adapters and testing layers
+
+### Cloudflare D1 (`@totto2727/effect-reylo/d1`)
+
+Exports `D1DatabaseLike`, `D1PreparedStatementLike`, `make`, `layer`, and `layerEffect` for Cloudflare Workers `D1Database` / `D1DatabaseSession` bindings and Alchemy Cloudflare Workers environments.
+
+Direct binding:
+
+```ts
+import { run } from '@totto2727/effect-reylo'
+import * as D1 from '@totto2727/effect-reylo/d1'
+import { Effect } from 'effect'
+
+import getUser from './get_user.sql'
+
+const loadUser = (db: D1.D1DatabaseLike, id: number) => run(getUser, { id }).pipe(Effect.provide(D1.layer(db)))
+```
+
+With Alchemy (`WorkerEnvironment` / a resolved environment Effect):
+
+```ts
+import * as D1 from '@totto2727/effect-reylo/d1'
+import { WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
+import { Effect, Layer } from 'effect'
+
+import { UserRepositoryLayer } from './user-repository.ts'
+
+const D1QueryLayer = D1.layerEffect(
+  Effect.gen(function* () {
+    const env = yield* WorkerEnvironment
+    return env.DB
+  }),
+)
+
+const AppLayer = UserRepositoryLayer.pipe(Layer.provideMerge(D1QueryLayer))
+```
+
+### Turso / libSQL (`@totto2727/effect-reylo/libsql`)
+
+Exports `LibsqlArg`, `LibsqlClientLike`, `make`, `layer`, and `layerEffect` for `@libsql/client` `Client` and `Transaction` instances.
+
+```ts
+import { createClient } from '@libsql/client'
+import { run } from '@totto2727/effect-reylo'
+import * as Libsql from '@totto2727/effect-reylo/libsql'
+import { Effect } from 'effect'
+
+import getUser from './get_user.sql'
+
+const client = createClient({
+  authToken: process.env.TURSO_AUTH_TOKEN,
+  url: process.env.TURSO_DATABASE_URL,
+})
+
+const user = await Effect.runPromise(run(getUser, { id: 1 }).pipe(Effect.provide(Libsql.layer(client))))
+```
+
+Use `Libsql.layerEffect(clientEffect)` when the client is provided by another Effect service or scoped resource.
+
+### Effect SQL (`@totto2727/effect-reylo/sql`)
+
+Exports `make` and `layer` to adapt Effect v4's `SqlClient` (`effect/sql`) for any dialect (`'sqlite'`, `'postgres'`, `'mysql'`, etc.). Because it disables column-name transforms via `sql.withoutTransforms()`, any `@effect/sql-*` driver (`@effect/sql-d1`, `@effect/sql-libsql`, `@effect/sql-sqlite-node`, `@effect/sql-pg`, `@effect/sql-mysql2`) works through standard Layer composition.
+
+```ts
+import { PgClient } from '@effect/sql-pg'
+import { makeQueryRunner } from '@totto2727/effect-reylo'
+import * as Sql from '@totto2727/effect-reylo/sql'
+import { Effect, Layer } from 'effect'
+
+import getUser from './get_user.sql'
+
+const makeUserService = Effect.gen(function* () {
+  const runQuery = yield* makeQueryRunner
+  return { getUser: (id: number) => runQuery(getUser, { id }) }
+})
+
+const PgLayer = PgClient.layer({ url: process.env.DATABASE_URL })
+const QueryLayer = Sql.layer('postgres').pipe(Layer.provideMerge(PgLayer))
+
+const user = await Effect.runPromise(
+  Effect.flatMap(makeUserService, (users) => users.getUser(1)).pipe(Effect.provide(QueryLayer)),
+)
+```
+
+### Testing (`@totto2727/effect-reylo/testing`)
+
+Exports `QueryRecorder`, `StubExecutorOptions`, `layer`, `layerRows`, `layerQueue`, and `layerError` for `@effect/vitest`. Override `QueryExecutor` via `Layer.provideMerge` without adding test flags to production services, and assert executed SQL statements with `QueryRecorder`.
+
+```ts
+import { describe, expect, layer } from '@effect/vitest'
+import { QueryExecutionError } from '@totto2727/effect-reylo'
+import * as Testing from '@totto2727/effect-reylo/testing'
+import { Effect, Layer } from 'effect'
+
+import { UserRepository, UserRepositoryLayer } from './user-repository.ts'
+
+describe('UserRepository', () => {
+  const testLayer = UserRepositoryLayer.pipe(
+    Layer.provideMerge(Testing.layerRows('sqlite', [{ active: 1, id: 1, name: 'Ada' }])),
+  )
+
+  layer(testLayer)((it) => {
+    it.effect('loads a user and records the SQL statement', () =>
+      Effect.gen(function* () {
+        const repo = yield* UserRepository
+        const recorder = yield* Testing.QueryRecorder
+        yield* recorder.clear
+
+        const user = yield* repo.getUser(1)
+        const statements = yield* recorder.recorded
+
+        expect(user).toStrictEqual({ active: true, id: 1, name: 'Ada' })
+        expect(statements).toStrictEqual([{ text: 'select id, name, active from users where id = ?', values: [1] }])
+      }),
+    )
+  })
+
+  const queueLayer = UserRepositoryLayer.pipe(
+    Layer.provideMerge(
+      Testing.layerQueue('sqlite', [
+        [{ active: 1, id: 1, name: 'Ada' }],
+        new QueryExecutionError({ cause: 'connection lost' }),
+      ]),
+    ),
+  )
+
+  layer(queueLayer)((it) => {
+    it.effect('replays fixture rows and execution failures in order', () =>
+      Effect.gen(function* () {
+        const repo = yield* UserRepository
+        const first = yield* repo.getUser(1)
+        const error = yield* repo.getUser(2).pipe(Effect.flip)
+
+        expect(first.name).toBe('Ada')
+        expect(error).toBeInstanceOf(QueryExecutionError)
+      }),
+    )
+  })
+})
+```
 
 ## API
 
@@ -207,7 +325,7 @@ import getUser from './get_user.sql'
 const safeGetUser = (id: number) =>
   run(getUser, { id }).pipe(
     Effect.catchTag('QueryPreparationError', (error) =>
-      Effect.fail({ reason: 'preparation_failed', cause: error.cause }),
+      Effect.fail({ cause: error.cause, reason: 'preparation_failed' }),
     ),
   )
 ```

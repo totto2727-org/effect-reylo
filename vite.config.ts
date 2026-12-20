@@ -25,7 +25,19 @@ export default defineConfig({
     ignorePatterns,
     options: { ...libraryPreset.options, typeCheck: true },
   },
-  pack: { clean: true, dts: true, entry: { index: 'src/query.ts' }, format: ['esm'], platform: 'neutral' },
+  pack: {
+    clean: true,
+    dts: true,
+    entry: {
+      d1: 'src/d1.ts',
+      index: 'src/query.ts',
+      libsql: 'src/libsql.ts',
+      sql: 'src/sql.ts',
+      testing: 'src/testing.ts',
+    },
+    format: ['esm'],
+    platform: 'neutral',
+  },
   run: {
     tasks: {
       build: {
