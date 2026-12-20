@@ -29,9 +29,9 @@ export default defineConfig({
     clean: true,
     dts: true,
     entry: {
-      d1: 'src/d1.ts',
+      alchemy: 'src/alchemy.ts',
+      client: 'src/client.ts',
       index: 'src/query.ts',
-      libsql: 'src/libsql.ts',
       sql: 'src/sql.ts',
       testing: 'src/testing.ts',
     },

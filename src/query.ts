@@ -2,24 +2,18 @@ import { Array, Effect, Predicate } from 'effect'
 import type { Context } from 'effect'
 import type { ParamsArg, StandardQueryV1 } from 'reylo'
 
+import { decodeBoundRows, decodeRows } from './bound-query.ts'
+import type { BoundQuery } from './bound-query.ts'
 import { QueryDecodeError } from './query-decode-error.ts'
 import type { QueryExecutionError } from './query-execution-error.ts'
 import { QueryExecutor } from './query-executor.ts'
-import type { SqlStatement } from './query-executor.ts'
 import { QueryPreparationError } from './query-preparation-error.ts'
 
+export type { BoundQuery } from './bound-query.ts'
 export { QueryDecodeError } from './query-decode-error.ts'
 export { QueryExecutionError } from './query-execution-error.ts'
 export { QueryExecutor, type SqlStatement } from './query-executor.ts'
 export { QueryPreparationError } from './query-preparation-error.ts'
-
-const decodeRows = Symbol('@totto2727/effect-reylo/decodeRows')
-
-/** A lazily prepared SQL statement that retains its dialect and inferred result type. */
-export interface BoundQuery<Output, D extends StandardQueryV1.Dialect = StandardQueryV1.Dialect> extends SqlStatement {
-  dialect: D
-  [decodeRows]: (rows: unknown[]) => Effect.Effect<Output, QueryDecodeError>
-}
 
 const decodeObjectRow = (
   columns: StandardQueryV1.Column[],
@@ -121,7 +115,7 @@ const runWithExecutor = <Input, Output, D extends StandardQueryV1.Dialect>(
       )
     }
     const rows = yield* executor.execute(statement)
-    return yield* statement[decodeRows](rows)
+    return yield* decodeBoundRows(statement, rows)
   })
 
 // Runs a StandardQueryV1 statement through the injected QueryExecutor and decodes its rows.

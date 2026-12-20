@@ -1,6 +1,6 @@
 # @totto2727/effect-reylo
 
-Minimal Effect v4 query execution for [Reylo](https://reylo.dev) `StandardQueryV1` queries, with ready-to-use `QueryExecutor` layers for Cloudflare D1, Turso/libSQL, Effect SQL, and `@effect/vitest` testing.
+Minimal Effect v4 query execution for [Reylo](https://reylo.dev) `StandardQueryV1` queries, with ready-to-use adapters for Alchemy Cloudflare D1 (including atomic typed batching), Effect SQL (`effect/sql`), raw Promise-based Reylo clients, and `@effect/vitest` testing.
 
 ## Usage
 
@@ -18,11 +18,11 @@ from users
 where id = :id
 ```
 
-Build a service with `makeQueryRunner`, compose a ready-to-use adapter layer (such as `@totto2727/effect-reylo/d1`), handle tagged errors with `Effect.catchTag`, and run at your application's composition root:
+Build a service with `makeQueryRunner`, provide an adapter layer such as `@totto2727/effect-reylo/alchemy`, handle tagged errors with `Effect.catchTag`, and run at your application's composition root:
 
 ```ts
 import { makeQueryRunner } from '@totto2727/effect-reylo'
-import * as D1 from '@totto2727/effect-reylo/d1'
+import * as Alchemy from '@totto2727/effect-reylo/alchemy'
 import { Effect } from 'effect'
 
 import getUser from './get_user.sql'
@@ -47,7 +47,7 @@ const program = Effect.gen(function* () {
   )
 })
 
-const user = await Effect.runPromise(program.pipe(Effect.provide(D1.layer(env.DB))))
+const user = await Effect.runPromise(program.pipe(Effect.provide(Alchemy.layer(queryDatabaseClient))))
 // { id: 1, name: 'Ada', active: true }
 ```
 
@@ -59,70 +59,51 @@ Use an ESM project with Node.js 24 or newer, `effect` `^4.1.4`, and `reylo` `^0.
 vp add @totto2727/effect-reylo effect@^4.1.4 reylo@^0.12.0
 ```
 
-Configure Reylo in your project so `.sql` imports produce `StandardQueryV1` queries. The root entry point has no database driver dependencies; import adapter layers from their dedicated subpaths.
+Configure Reylo in your project so `.sql` imports produce `StandardQueryV1` / `Query` values. The root entry point has no database driver dependencies; import adapters and testing helpers from their dedicated subpaths.
 
 ## Adapters and testing layers
 
-### Cloudflare D1 (`@totto2727/effect-reylo/d1`)
+### Alchemy Cloudflare D1 (`@totto2727/effect-reylo/alchemy`)
 
-Exports `D1DatabaseLike`, `D1PreparedStatementLike`, `make`, `layer`, and `layerEffect` for Cloudflare Workers `D1Database` / `D1DatabaseSession` bindings and Alchemy Cloudflare Workers environments.
+Adapts Alchemy's Effect-native `QueryDatabaseClient` (`alchemy/Cloudflare/D1`), whose `prepare(sql).bind(...values).all()` and `batch(statements)` return Effects rather than Promises. Exports:
 
-Direct binding:
+- `AlchemyD1ResultLike`, `AlchemyD1PreparedStatementLike`, `AlchemyD1ClientLike`, `AlchemyD1BatchClientLike`
+- `make`, `layer`, `layerEffect` (provides `QueryExecutor` for single SQLite queries, capturing any client `R` context at Layer construction)
+- `BatchExecutor`, `BatchTuple`, `BatchResults`, `BatchRunner`, `makeBatch`, `batchLayer`, `batchLayerEffect`, `runBatch`, `makeBatchRunner` (atomic typed SQLite D1 batching decoded through each `BoundQuery`'s `StandardQueryV1` decoder)
 
-```ts
-import { run } from '@totto2727/effect-reylo'
-import * as D1 from '@totto2727/effect-reylo/d1'
-import { Effect } from 'effect'
-
-import getUser from './get_user.sql'
-
-const loadUser = (db: D1.D1DatabaseLike, id: number) => run(getUser, { id }).pipe(Effect.provide(D1.layer(db)))
-```
-
-With Alchemy (`WorkerEnvironment` / a resolved environment Effect):
+Single queries and atomic D1 batches with Layer composition:
 
 ```ts
-import * as D1 from '@totto2727/effect-reylo/d1'
-import { WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
+import { makeQueryRunner, prepare } from '@totto2727/effect-reylo'
+import * as Alchemy from '@totto2727/effect-reylo/alchemy'
+import { QueryDatabase } from 'alchemy/Cloudflare/D1'
 import { Effect, Layer } from 'effect'
 
-import { UserRepositoryLayer } from './user-repository.ts'
-
-const D1QueryLayer = D1.layerEffect(
-  Effect.gen(function* () {
-    const env = yield* WorkerEnvironment
-    return env.DB
-  }),
-)
-
-const AppLayer = UserRepositoryLayer.pipe(Layer.provideMerge(D1QueryLayer))
-```
-
-### Turso / libSQL (`@totto2727/effect-reylo/libsql`)
-
-Exports `LibsqlArg`, `LibsqlClientLike`, `make`, `layer`, and `layerEffect` for `@libsql/client` `Client` and `Transaction` instances.
-
-```ts
-import { createClient } from '@libsql/client'
-import { run } from '@totto2727/effect-reylo'
-import * as Libsql from '@totto2727/effect-reylo/libsql'
-import { Effect } from 'effect'
-
 import getUser from './get_user.sql'
+import insertAudit from './insert_audit.sql'
 
-const client = createClient({
-  authToken: process.env.TURSO_AUTH_TOKEN,
-  url: process.env.TURSO_DATABASE_URL,
+const makeUserService = Effect.gen(function* () {
+  const runQuery = yield* makeQueryRunner
+  const runBatch = yield* Alchemy.makeBatchRunner
+  return {
+    createAuditAndLoadUser: (id: number) =>
+      Effect.gen(function* () {
+        const auditStatement = yield* prepare(insertAudit, { id })
+        const userStatement = yield* prepare(getUser, { id })
+        const [, user] = yield* runBatch([auditStatement, userStatement])
+        return user
+      }),
+    getUser: (id: number) => runQuery(getUser, { id }),
+  }
 })
 
-const user = await Effect.runPromise(run(getUser, { id: 1 }).pipe(Effect.provide(Libsql.layer(client))))
+const D1ClientEffect = QueryDatabase.bind(Database)
+const D1Layer = Alchemy.layerEffect(D1ClientEffect).pipe(Layer.provideMerge(Alchemy.batchLayerEffect(D1ClientEffect)))
 ```
-
-Use `Libsql.layerEffect(clientEffect)` when the client is provided by another Effect service or scoped resource.
 
 ### Effect SQL (`@totto2727/effect-reylo/sql`)
 
-Exports `make` and `layer` to adapt Effect v4's `SqlClient` (`effect/sql`) for any dialect (`'sqlite'`, `'postgres'`, `'mysql'`, etc.). Because it disables column-name transforms via `sql.withoutTransforms()`, any `@effect/sql-*` driver (`@effect/sql-d1`, `@effect/sql-libsql`, `@effect/sql-sqlite-node`, `@effect/sql-pg`, `@effect/sql-mysql2`) works through standard Layer composition.
+Exports `make` and `layer` to adapt Effect v4's `SqlClient` (`effect/sql`) for any dialect (`'sqlite'`, `'postgres'`, `'mysql'`, etc.). Because it disables column-name transforms via `sql.withoutTransforms()`, any `@effect/sql-*` driver (`@effect/sql-d1`, `@effect/sql-libsql`, `@effect/sql-sqlite-node`, `@effect/sql-pg`, `@effect/sql-mysql2`) works out of the box through Layer composition.
 
 ```ts
 import { PgClient } from '@effect/sql-pg'
@@ -143,6 +124,37 @@ const QueryLayer = Sql.layer('postgres').pipe(Layer.provideMerge(PgLayer))
 const user = await Effect.runPromise(
   Effect.flatMap(makeUserService, (users) => users.getUser(1)).pipe(Effect.provide(QueryLayer)),
 )
+```
+
+### Raw Promise-based Reylo Clients (`@totto2727/effect-reylo/client`)
+
+Thin Effect wrappers delegating directly to Reylo's native `query.run(client, ...input)` and `batch(client, queries)` via `Effect.tryPromise` (mapping rejections to `QueryExecutionError`), preserving full Reylo `ClientFor<D>` and `BatchClient` type safety without duplicating driver logic. Use this with raw Cloudflare `D1Database`, `@libsql/client`, Turso, `better-sqlite3`, Postgres, or MySQL clients.
+
+Exports `runWithClient`, `makeClientRunner`, and `runBatchWithClient`:
+
+```ts
+import { createClient } from '@libsql/client'
+import { makeClientRunner, runBatchWithClient, runWithClient } from '@totto2727/effect-reylo/client'
+import { Effect } from 'effect'
+
+import getUser from './get_user.sql'
+
+const client = createClient({
+  authToken: process.env.TURSO_AUTH_TOKEN,
+  url: process.env.TURSO_DATABASE_URL,
+})
+
+const runSqlite = makeClientRunner<'sqlite'>(client)
+
+const program = Effect.gen(function* () {
+  const single = yield* runWithClient(client, getUser, { id: 1 })
+  const viaRunner = yield* runSqlite(getUser, { id: 2 })
+  const [first, second] = yield* runBatchWithClient(client, [
+    getUser.bindParams({ id: 1 }),
+    getUser.bindParams({ id: 2 }),
+  ])
+  return { first, second, single, viaRunner }
+})
 ```
 
 ### Testing (`@totto2727/effect-reylo/testing`)
@@ -206,7 +218,7 @@ describe('UserRepository', () => {
 
 ### `QueryExecutor`
 
-An Effect `Context.Service` (`@totto2727/effect-reylo/QueryExecutor`) that connects query execution to your database client. Its shape has two members:
+An Effect `Context.Service` (`@totto2727/effect-reylo/QueryExecutor`) that connects query execution to an Effect-native database client. Its shape has two members:
 
 - `dialect: StandardQueryV1.Dialect` (`'sqlite'`, `'postgres'`, `'mysql'`, or another dialect identifier)
 - `execute: (statement: SqlStatement) => Effect.Effect<unknown[], QueryExecutionError>`
@@ -265,7 +277,7 @@ const loadUser = (id: number) =>
 
 ### `prepare(query, ...input)`
 
-Lazily encodes a `StandardQueryV1` query into a `BoundQuery` without requiring `QueryExecutor` or executing database work. Encoding runs only when the Effect is evaluated. Use `prepare` when passing encoded statements to an application-owned native batch API.
+Lazily encodes a `StandardQueryV1` query into a `BoundQuery` without requiring `QueryExecutor` or executing database work. Encoding runs only when the Effect is evaluated. Use `prepare` with `@totto2727/effect-reylo/alchemy`'s `runBatch` / `makeBatchRunner` or any application-owned native batch API.
 
 ```ts
 import { prepare } from '@totto2727/effect-reylo'
@@ -332,7 +344,7 @@ const safeGetUser = (id: number) =>
 
 ### `QueryExecutionError`
 
-A `Data.TaggedError('QueryExecutionError')` with required `cause: unknown` and `message: 'Failed to execute the query'`. Returned by `QueryExecutor.execute` when the underlying database client fails.
+A `Data.TaggedError('QueryExecutionError')` with required `cause: unknown` and `message: 'Failed to execute the query'`. Returned by `QueryExecutor.execute`, `BatchExecutor.batch`, or `@totto2727/effect-reylo/client` when the underlying database client fails.
 
 ```ts
 import { QueryExecutionError, QueryExecutor } from '@totto2727/effect-reylo'
@@ -350,7 +362,7 @@ const executorLayer = Layer.succeed(QueryExecutor, {
 
 ### `QueryDecodeError`
 
-A `Data.TaggedError('QueryDecodeError')` with required `cause: unknown` and `message: 'Failed to decode the query result'`. Produced when returned rows do not match the expected row shape, a selected column is missing, a column decoder throws, or the row count violates the query's cardinality (for example, `0` rows for a `one` query).
+A `Data.TaggedError('QueryDecodeError')` with required `cause: unknown` and `message: 'Failed to decode the query result'`. Produced when returned rows do not match the expected row shape, a selected column is missing, a column decoder throws, a batch result count mismatches, or the row count violates the query's cardinality (for example, `0` rows for a `one` query).
 
 ```ts
 import { run } from '@totto2727/effect-reylo'
